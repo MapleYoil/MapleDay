@@ -2,13 +2,17 @@
 
 WinUI 3 기반 메이플스토리 유틸리티입니다.
 
+**메요일의 새 버전은 Microsoft Store에서 배포합니다.** 기존 GitHub 설치판을 사용 중이라면 [Microsoft Store에서 메요일을 설치](https://apps.microsoft.com/detail/9N133XQDNS1F?hl=ko-KR&gl=KR)해 주세요. 앞으로 GitHub에는 새 릴리즈와 설치 파일이 올라오지 않습니다.
+
+전환할 때는 기존 앱을 종료하고, 스토어판에서 저장된 기록이 보이는지 확인한 뒤 기존 앱을 정리해 주세요.
+
 GitHub: [MapleYoil/MapleDay](https://github.com/MapleYoil/MapleDay) · 앱의 설정에서도 저장소 주소를 열 수 있습니다.
 
 ## 13.5초로 보는 메요일
 
 [![메요일 소개 영상: 결정·물욕템 1.28조와 1,000시간 사냥 집계, 주간 보스 스케줄러, 경험치 그래프, 알림](docs/media/mapleday-intro-preview.gif)](https://raw.githubusercontent.com/MapleYoil/MapleDay/main/docs/media/mapleday-intro.mp4)
 
-[13.5초 무음 영상 보기](https://raw.githubusercontent.com/MapleYoil/MapleDay/main/docs/media/mapleday-intro.mp4) · [1080p / 60fps MP4 다운로드](docs/media/mapleday-intro.mp4) · [GIF 다운로드](docs/media/mapleday-intro.gif) · [설치 프로그램 받기](https://github.com/MapleYoil/MapleDay/releases/latest)
+[13.5초 무음 영상 보기](https://raw.githubusercontent.com/MapleYoil/MapleDay/main/docs/media/mapleday-intro.mp4) · [1080p / 60fps MP4 다운로드](docs/media/mapleday-intro.mp4) · [GIF 다운로드](docs/media/mapleday-intro.gif) · [Microsoft Store에서 받기](https://apps.microsoft.com/detail/9N133XQDNS1F?hl=ko-KR&gl=KR)
 
 미리보기는 소리 없이 반복 재생됩니다. 영상은 테스트 API의 캐릭터·스케줄러·경험치 데이터와 앱 에셋으로 구성했으며, 수익 장면은 결정 가격 상위 주간 보스 12종의 결정 수익과 참고 시세가 확인된 물욕템의 예시 수령액으로 정확히 1조를 구성한 3초 시연입니다. 스케줄러에는 API 난이도와 파티 인원을 표시합니다.
 
@@ -61,7 +65,7 @@ GitHub: [MapleYoil/MapleDay](https://github.com/MapleYoil/MapleDay) · 앱의 �
 
 수익 → **주간 기록 일괄 추가**에서 캐릭터·보스·난이도·파티 인원과 시작일·종료일을 직접 선택하면 지정 요일마다 수동 클리어 기록을 저장합니다. 요일 기본값은 목요일이며 시작일과 종료일을 포함해 2026.06.25부터 오늘까지 추가할 수 있습니다. 같은 캐릭터·보스·초기화 주에 이미 있는 기록은 중복 추가하지 않으며, API로 확인한 기록을 우선합니다. 날짜별 결정 가격과 주간 12마리 상한을 적용하고, 가격이 확인되지 않는 기록은 수익에서 제외합니다. 수동 기록은 API 스냅샷과 별도로 보관하며 캘린더에 ‘수동 추가’로 표시합니다. 방금 추가한 기록은 **방금 추가 취소**로 되돌릴 수 있습니다.
 
-GitHub [Releases](https://github.com/MapleYoil/MapleDay/releases)의 `MapleDay-Setup-버전-x64.exe`로 설치할 수 있습니다. 설치 프로그램은 현재 Windows 사용자 계정의 앱 폴더에 설치하고 시작 메뉴 바로 가기와 제거 기능을 제공합니다. 바탕 화면 바로 가기는 선택 사항입니다. 개발용 MSIX를 직접 설치할 때는 릴리즈의 공개 인증서와 설치 안내를 확인해주세요.
+Windows에서 [Microsoft Store의 메요일](https://apps.microsoft.com/detail/9N133XQDNS1F?hl=ko-KR&gl=KR)을 설치해 주세요.
 
 최신 Windows x64용 실행 파일은 `artifacts/MapleDay/MapleDay.exe`입니다. 실행 폴더에는 `MapleDay.exe`와 `App` 폴더만 있습니다. DLL·언어 폴더·에셋·런타임과 앱 본체는 전부 `App` 안에 둡니다. 바깥의 `MapleDay.exe`는 Windows 시스템 DLL만 사용하는 네이티브 실행기로, 자기 위치를 기준으로 `App/MapleDay.exe`를 실행하고 인자를 전달합니다. Windows의 숨김 속성은 사용하지 않습니다. 배포 폴더 전체를 유지한 상태로 실행하세요. .NET과 Windows App SDK 런타임이 함께 포함됩니다.
 
