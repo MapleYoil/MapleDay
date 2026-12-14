@@ -1,10 +1,12 @@
 # 메요일 · MapleDay
 
-WinUI 3 기반 메이플스토리 유틸리티입니다.
+## 메요일 유지보수 종료 안내
 
-**메요일의 새 버전은 Microsoft Store에서 배포합니다.** 기존 GitHub 설치판을 사용 중이라면 [Microsoft Store에서 메요일을 설치](https://apps.microsoft.com/detail/9N133XQDNS1F?hl=ko-KR&gl=KR)해 주세요. 앞으로 GitHub에는 새 릴리즈와 설치 파일이 올라오지 않습니다.
+메요일과 비슷한 기능을 제공하는 웹 서비스가 널리 쓰이게 되면서, 메요일의 개발과 유지보수를 종료합니다. 앞으로 새 기능 추가, 오류 수정, 새 버전 배포는 종료됩니다.
 
-전환할 때는 기존 앱을 종료하고, 스토어판에서 저장된 기록이 보이는지 확인한 뒤 기존 앱을 정리해 주세요.
+그동안 메요일을 사용해 주시고 의견을 보내주신 모든 분께 감사드립니다.
+
+메요일은 WinUI 3 기반 메이플스토리 유틸리티입니다.
 
 GitHub: [MapleYoil/MapleDay](https://github.com/MapleYoil/MapleDay) · 앱의 설정에서도 저장소 주소를 열 수 있습니다.
 
@@ -95,7 +97,7 @@ Windows에서 [Microsoft Store의 메요일](https://apps.microsoft.com/detail/9
 
 ## 앱 업데이트
 
-앱 설치와 업데이트는 Microsoft Store에서 진행합니다. **설정 → 앱 업데이트**에서 새 버전을 확인하고 **모든 업데이트 내역 보기**를 열 수 있습니다.
+이전 변경사항은 **설정 → 앱 업데이트 → 모든 업데이트 내역 보기**에서 확인할 수 있습니다.
 
 
 ## 집계와 오류 자동 보고
