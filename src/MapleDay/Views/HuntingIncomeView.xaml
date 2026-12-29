@@ -30,11 +30,6 @@
                 <TextBox x:Name="FragmentCount" Header="획득 조각 (개)" Text="0" InputScope="Number" Width="210" TextChanged="AmountText_Changed" />
                 <NumberBox x:Name="FragmentPrice" Header="조각 1개 가격 (만 메소)" Value="1" Minimum="1" Maximum="9999" SmallChange="1" SpinButtonPlacementMode="Compact" Width="230" ValueChanged="Input_Changed" Loaded="Number_Loaded" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock x:Name="MarketText" Text="참고 시세 확인 전" VerticalAlignment="Center" TextWrapping="Wrap" />
-                <Button x:Name="MarketApply" Content="시세 적용" Click="Market_Click" IsEnabled="False" />
-                <Button x:Name="MarketRefresh" Content="시세 새로고침" Click="MarketRefresh_Click" />
-            </StackPanel>
         </StackPanel>
         <TextBlock x:Name="Calculation" TextWrapping="Wrap" Foreground="{StaticResource AccentBrush}" />
         <StackPanel Orientation="Horizontal" Spacing="8">

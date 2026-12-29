@@ -87,21 +87,20 @@ public static class BossIncome
         Func<string, int>? partySize = null, IEnumerable<ManualWeeklyClear>? manual = null, IEnumerable<BossClearChange>? changes = null)
     {
         var days = snapshots.Where(snapshot => snapshot.Date >= SchedulerBossHistory.FirstDate && snapshot.Date <= today)
-            .GroupBy(snapshot => snapshot.Date).Select(group => group.MaxBy(snapshot => snapshot.FetchedAt)!)
+            .GroupBy(snapshot => snapshot.Date).Select(group => group.OrderBy(snapshot => snapshot.FetchedAt)
+                .Aggregate((previous, next) => next.WithCompletionEvidence(previous)))
             .OrderBy(snapshot => snapshot.Date).ToArray();
-        var clears = days.SelectMany(day => (day.State?.Bosses ?? []).Where(boss => SchedulerEntries.Flag(boss.Complete)
-            && !string.IsNullOrWhiteSpace(boss.Name) && SchedulerBossHistory.Cycle(boss.Cycle) is BossCycle.Weekly or BossCycle.Monthly)
-            .Select(boss => (Day: day.Date, Boss: boss, Cycle: SchedulerBossHistory.Cycle(boss.Cycle)!.Value)))
-            .GroupBy(item => (item.Cycle, Start: SchedulerBossHistory.Start(item.Cycle, item.Day), Key: SchedulerBossHistory.BossKey(item.Boss.Name!)));
+        var clears = days.SelectMany(day => day.ObservedBossClears().Select(boss => (Day: day.Date, Boss: boss)))
+            .GroupBy(item => (item.Boss.Cycle, Start: SchedulerBossHistory.Start(item.Boss.Cycle, item.Day), Key: SchedulerBossHistory.BossKey(item.Boss.Name)));
         var records = new List<BossIncomeRecord>();
         foreach (var group in clears)
         {
             // Repeated flags and alternative difficulties represent one reward.
-            var chosen = group.OrderByDescending(item => Rank(CrystalPrices.DifficultyKey(item.Boss.Difficulty)))
+            var chosen = group.OrderByDescending(item => Rank(item.Boss.Difficulty))
                 .ThenBy(item => item.Day).First();
-            var name = chosen.Boss.Name!;
-            var difficulty = CrystalPrices.DifficultyKey(chosen.Boss.Difficulty);
-            var date = group.Where(item => CrystalPrices.DifficultyKey(item.Boss.Difficulty) == difficulty).Min(item => item.Day);
+            var name = chosen.Boss.Name;
+            var difficulty = chosen.Boss.Difficulty;
+            var date = chosen.Day;
             var lastIncomplete = days.Where(day => day.Date >= group.Key.Start && day.Date < date
                 && day.State?.Bosses?.Any(boss => SchedulerBossHistory.Cycle(boss.Cycle) == group.Key.Cycle
                     && SchedulerBossHistory.BossKey(boss.Name ?? "") == group.Key.Key && !SchedulerEntries.Flag(boss.Complete)) == true)

@@ -32,8 +32,6 @@ public sealed class AppSettings
     public bool WebHttps { get; set; }
     public string WebCertificatePath { get; set; } = "";
     public string WebPublicHost { get; set; } = "";
-    public bool UsageAnalyticsEnabled { get; set; } = true;
-    public bool AnonymousUsageAnalytics { get; set; }
     public bool AutomaticErrorReports { get; set; } = true;
     public int WindowWidth { get; set; } = 1200;
     public int WindowHeight { get; set; } = 800;
@@ -72,6 +70,18 @@ public sealed class AppSettings
     {
         var changed = false;
         foreach (var notice in ReminderNotices.Where(notice => !notice.Read)) { notice.Read = true; changed = true; }
+        return changed;
+    }
+    public bool MarkExpiredBossRemindersRead(DateTimeOffset now)
+    {
+        var changed = false;
+        foreach (var notice in ReminderNotices)
+        {
+            if (notice.Read || notice.Kind != ReminderKind.WeeklyBoss || notice.AnnouncementTitle is not null
+                || notice.Reset == default || notice.Reset > now) continue;
+            notice.Read = true;
+            changed = true;
+        }
         return changed;
     }
     public bool MarkInstalledUpdateNoticesRead(Version currentVersion)

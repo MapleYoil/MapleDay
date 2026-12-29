@@ -25,10 +25,19 @@ public static class BossLootCatalog
     }
     private static Dictionary<string, string[]>? RulesFor(string boss) => Rules.FirstOrDefault(entry => SchedulerBossHistory.BossKey(entry.Key) == SchedulerBossHistory.BossKey(boss)).Value;
     public static IReadOnlyList<string> Difficulties(string boss) => RulesFor(boss)?.Keys.ToArray() ?? [];
-    public static IReadOnlyList<BossLootItem> ForBoss(string boss, string difficulty)
+    public static IReadOnlyList<BossLootItem> ForBoss(string boss, string difficulty, BossLootRecord? existing = null)
     {
-        var names = RulesFor(boss)?.GetValueOrDefault(CrystalPrices.DifficultyKey(difficulty)) ?? [];
-        return ForBoss(boss).Where(item => names.Contains(item.Name)).ToArray();
+        var key = CrystalPrices.DifficultyKey(difficulty);
+        var names = RulesFor(boss)?.GetValueOrDefault(key) ?? [];
+        // Keep the old reward editable only on records that already used it.
+        const string lifeStone = "2539001";
+        var bossKey = SchedulerBossHistory.BossKey(boss);
+        var keepOldStone = existing?.ItemId == lifeStone
+            && (bossKey == SchedulerBossHistory.BossKey("카링") && key is "hard" or "extreme"
+                || bossKey == SchedulerBossHistory.BossKey("벨로나") && key == "hard")
+            && SchedulerBossHistory.BossKey(existing.Boss) == bossKey
+            && CrystalPrices.DifficultyKey(existing.Difficulty) == key;
+        return ForBoss(boss).Where(item => names.Contains(item.Name) || keepOldStone && item.Id == lifeStone).ToArray();
     }
     public static string DifficultyLabel(string difficulty) => CrystalPrices.DifficultyKey(difficulty) switch
         { "easy" => "이지", "normal" => "노멀", "hard" => "하드", "chaos" => "카오스", "extreme" => "익스트림", _ => difficulty };
@@ -81,7 +90,7 @@ public static class BossLoot
             && s.Calculate(record.Amount).Sale == record.Amount)
         && (string.IsNullOrEmpty(record.Difficulty) || string.IsNullOrEmpty(record.ItemId)
             || ForRecordedDifficulty(record)) && record.Received is >= 0 and <= MaximumAmount; } catch (Exception error) when (error is ArgumentException or InvalidOperationException or OverflowException) { return false; } }
-    private static bool ForRecordedDifficulty(BossLootRecord record) => BossLootCatalog.ForBoss(record.Boss, record.Difficulty)
+    private static bool ForRecordedDifficulty(BossLootRecord record) => BossLootCatalog.ForBoss(record.Boss, record.Difficulty, record)
         .Any(item => item.Id == record.ItemId);
     public static long Sum(IEnumerable<BossLootRecord> records, DateOnly start, DateOnly end) => records
         .Where(record => record.Date >= start && record.Date <= end && Valid(record)).Sum(record => record.Received);

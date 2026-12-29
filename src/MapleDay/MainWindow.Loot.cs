@@ -10,7 +10,6 @@ public sealed partial class MainWindow
 {
     private bool _lootDialogOpen;
     private Action? _closeLootEditor;
-    private readonly LootMarketClient _lootMarket = new();
     private void IncomeCalendar_BossAddRequested(object? sender, DateOnly date) => OpenLootDialog(null, addDate: date);
     private void IncomeCalendar_LootRequested(object? sender, CalendarBossRecord clear)
         => OpenLootDialog(null, clear);
@@ -44,11 +43,9 @@ public sealed partial class MainWindow
             mode.Items.Add("균등 분배"); mode.Items.Add("비율 분배"); mode.Items.Add("수령액 직접 입력"); mode.Items.Add("수수료 반영 정산");
             var settlement = new PartySettlementView();
             var preset = new ComboBox { Header = "저장한 파티 불러오기", DisplayMemberPath = "Name", ItemsSource = _settings.Parties.Where(PartySettlement.Valid).ToArray(), HorizontalAlignment = HorizontalAlignment.Stretch };
-            var sharedPartyId = existing?.SharedPartyId ?? "";
             preset.SelectionChanged += (_, _) =>
             {
                 if (preset.SelectedItem is not PartyPreset selected) return;
-                sharedPartyId = selected.Id;
                 settlement.Apply(PartySettlement.ForBoss(selected, boss.SelectedItem as string ?? "", (difficulty.SelectedItem as ComboBoxItem)?.Tag as string ?? ""), (character.SelectedItem as SchedulerCharacter)?.Ocid);
             };
             var settlementPanel = new StackPanel { Spacing = 12 }; settlementPanel.Children.Add(preset); settlementPanel.Children.Add(settlement);
@@ -57,13 +54,6 @@ public sealed partial class MainWindow
             var amount = new TextBox { Header = "분배할 총액 (메소)", Text = (existing?.Amount ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 PlaceholderText = "예: 2000000000", MaxLength = 24 };
             var amountHint = new TextBlock { FontSize = 14, Foreground = AppTheme.Brush("AccentBrush"), TextWrapping = TextWrapping.Wrap };
-            var marketChoice = new ComboBox { Header = "참고 시세", DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var marketHint = new TextBlock { Text = "시세를 불러오는 중…", FontSize = 12, TextWrapping = TextWrapping.Wrap };
-            var marketApply = new Button { Content = "시세를 총액으로 입력", IsEnabled = false };
-            var marketPanel = new StackPanel { Spacing = 6 };
-            foreach (var control in new FrameworkElement[] { marketChoice, marketHint, marketApply }) marketPanel.Children.Add(control);
-            LootMarketSnapshot? market = null;
-            var marketFailed = false;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(amount, "메소 정수를 입력하면 아래에 억 단위로 즉시 표시합니다.");
             var ratio = new TextBox { Header = "분배 비율", Text = existing?.Ratios ?? "1:1", PlaceholderText = "예: 2:1:1", MaxLength = 120 };
             var member = new NumberBox { Header = "내 순번 (비율의 왼쪽부터)", Minimum = 1, Maximum = 6,
@@ -87,7 +77,7 @@ public sealed partial class MainWindow
                 Visibility = source is null ? Visibility.Collapsed : Visibility.Visible
             };
             var content = new StackPanel { Spacing = 12 };
-            foreach (var control in new FrameworkElement[] { recordChoice, recordHint, lootEnabled, mode, item, marketPanel, amount, amountHint, ratio, member, soloReceipt, ratioHint, preview, errorText }) content.Children.Add(control);
+            foreach (var control in new FrameworkElement[] { recordChoice, recordHint, lootEnabled, mode, item, amount, amountHint, ratio, member, soloReceipt, ratioHint, preview, errorText }) content.Children.Add(control);
             if (source is not null) content.Children.Insert(0, date);
             content.Children.Add(new TextBlock { Text = "금액은 직접 입력한 분배 기준 금액입니다. 정산 전에는 0으로 기록하고, 수령 후 수정할 수 있어요. 물욕템 수령액은 결정 수익과 별도로 합산합니다.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["SecondaryText"] });
             content.Children.Add(new TextBlock { Text = "컨티뉴어스 링·리스트레인트 링은 보스의 반지 상자를 열어 얻은 4레벨 반지를 기록합니다. 녹옥 상자만 주는 난이도에는 표시하지 않아요.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["SecondaryText"] });
@@ -194,7 +184,7 @@ public sealed partial class MainWindow
                 var chosen = receiptOnly ? null : (item.SelectedItem as ComboBoxItem)?.Tag as BossLootItem;
                 var selectedDifficulty = (difficulty.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
                 if (selectedDifficulty.Length == 0) throw new ArgumentException("난이도를 선택하세요.");
-                if (!receiptOnly && (chosen is null || !BossLootCatalog.ForBoss(name, selectedDifficulty).Any(reward => reward.Id == chosen.Id)))
+                if (!receiptOnly && (chosen is null || !BossLootCatalog.ForBoss(name, selectedDifficulty, existing).Any(reward => reward.Id == chosen.Id)))
                     throw new ArgumentException("선택한 난이도의 보상 아이템을 골라주세요. 목록이 없으면 수령액 직접 입력으로 기록할 수 있어요.");
                 var title = receiptOnly ? "물욕템 정산" : chosen!.Name;
                 if (!BossLoot.TryParseAmount(amount.Text, out var enteredAmount))
@@ -212,16 +202,9 @@ public sealed partial class MainWindow
                     chosen?.Id ?? "", title, selectedMode, enteredAmount, (int)party.Value, ratio.Text.Trim(),
                     selectedMode == "ratio" ? (int)member.Value : 1, selectedDifficulty,
                     source?.Boss.Id ?? (addDate is not null ? ManualWeeklyHistory.Id(ClearDraft()) : ""),
-                    selectedMode == "settlement" && _partyShares.IsShared(sharedPartyId) ? sharedPartyId : "",
-                    selectedMode == "settlement" && _partyShares.IsShared(sharedPartyId) ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0);
+                    existing?.SharedPartyId ?? "", existing?.SharedUpdatedAt ?? 0);
                 record = record with { Settlement = snapshot };
                 if (!BossLoot.Valid(record)) throw new ArgumentException("보상·파티 인원·정산 정보를 확인해주세요.");
-                if (!string.IsNullOrEmpty(record.SharedPartyId))
-                {
-                    var sharedParty = _settings.Parties.FirstOrDefault(value => value.Id == record.SharedPartyId)
-                        ?? throw new ArgumentException("공유 파티를 찾을 수 없습니다.");
-                    _ = PartyShareRecords.NormalizeLoot(record, PartyShareRecords.NormalizeParty(sharedParty));
-                }
                 return record;
             }
             void UpdatePreview()
@@ -243,23 +226,6 @@ public sealed partial class MainWindow
                 }
                 finally { previewUpdating = false; }
             }
-            void UpdateMarket()
-            {
-                marketPanel.Visibility = lootEnabled.IsChecked == true && mode.SelectedIndex != 2 ? Visibility.Visible : Visibility.Collapsed;
-                var chosen = (item.SelectedItem as ComboBoxItem)?.Tag as BossLootItem;
-                var owner = character.SelectedItem as SchedulerCharacter;
-                var previous = marketChoice.SelectedItem as LootMarketPrice;
-                var prices = chosen is not null && owner is not null ? market?.ForItem(chosen.Id, owner.Character.World) ?? [] : [];
-                marketChoice.ItemsSource = prices;
-                marketChoice.SelectedItem = prices.FirstOrDefault(value => value.Variant == previous?.Variant) ?? prices.FirstOrDefault();
-                marketChoice.Visibility = prices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-                marketApply.IsEnabled = marketChoice.SelectedItem is LootMarketPrice;
-                var region = owner?.Character.World.StartsWith("챌린저", StringComparison.Ordinal) == true ? "챌린저스" : "본 서버";
-                marketHint.Text = marketFailed ? "시세를 불러오지 못했어요. 금액을 직접 입력할 수 있습니다."
-                    : market is null ? "시세를 불러오는 중…" : prices.Count == 0 ? "이 아이템의 등록된 시세가 없습니다."
-                    : $"{region} 참고 시세 · 서버에서 하루 한 번 갱신합니다. 실제 거래·분배 금액을 확인해주세요."
-                    + (chosen?.Name.EndsWith("링 4레벨", StringComparison.Ordinal) == true ? " 사이트의 반지 대표 시세이며 레벨 구분은 제공하지 않습니다." : "");
-            }
             void UpdateMode()
             {
                 var proportional = mode.SelectedIndex == 1;
@@ -271,7 +237,6 @@ public sealed partial class MainWindow
                 ratio.Visibility = member.Visibility = soloReceipt.Visibility = ratioHint.Visibility = enabled && proportional ? Visibility.Visible : Visibility.Collapsed;
                 item.Visibility = enabled && mode.SelectedIndex != 2 ? Visibility.Visible : Visibility.Collapsed;
                 amount.Header = mode.SelectedIndex == 2 ? "실제 받은 금액 (메소)" : "분배할 총액 (메소)";
-                UpdateMarket();
                 UpdatePreview();
             }
             void ReloadItems()
@@ -279,7 +244,7 @@ public sealed partial class MainWindow
                 item.Items.Clear();
                 var name = boss.SelectedItem as string ?? "";
                 var key = (difficulty.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
-                foreach (var reward in BossLootCatalog.ForBoss(name, key))
+                foreach (var reward in BossLootCatalog.ForBoss(name, key, existing))
                 {
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                     var image = new Image { Width = 32, Height = 32, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
@@ -339,14 +304,11 @@ public sealed partial class MainWindow
             amount.TextChanged += (_, _) => UpdatePreview(); party.ValueChanged += (_, _) => { if (double.IsFinite(party.Value)) member.Maximum = Math.Max(1, party.Value); UpdatePreview(); };
             member.ValueChanged += (_, _) => UpdatePreview(); mode.SelectionChanged += (_, _) => UpdateMode();
             lootEnabled.Checked += (_, _) => UpdateMode(); lootEnabled.Unchecked += (_, _) => UpdateMode();
-            marketChoice.SelectionChanged += (_, _) => marketApply.IsEnabled = marketChoice.SelectedItem is LootMarketPrice;
-            marketApply.Click += (_, _) => { if (marketChoice.SelectedItem is LootMarketPrice price) { amount.Text = price.WholeEokPrice.ToString(System.Globalization.CultureInfo.InvariantCulture); settlement.SetSale(price.WholeEokPrice); } };
             recordChoice.SelectionChanged += (_, _) =>
             {
                 if (source is null) return;
                 existing = (recordChoice.SelectedItem as ComboBoxItem)?.Tag as BossLootRecord;
-                sharedPartyId = existing?.SharedPartyId ?? "";
-                preset.SelectedItem = ((PartyPreset[])preset.ItemsSource).FirstOrDefault(party => party.Id == sharedPartyId);
+                preset.SelectedItem = ((PartyPreset[])preset.ItemsSource).FirstOrDefault(party => party.Id == existing?.SharedPartyId);
                 date.Date = Offset(existing?.Date ?? source.Boss.Date);
                 party.Value = existing?.PartySize ?? source.Boss.PartySize;
                 amount.Text = (existing?.Amount ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture); ratio.Text = existing?.Ratios ?? "1:1"; member.Value = existing?.OwnMember ?? 1;
@@ -369,19 +331,11 @@ public sealed partial class MainWindow
                     && (schedule.Date == day || schedule.Weekly && day >= schedule.Date && (schedule.RepeatUntil is null || day <= schedule.RepeatUntil) && (day.DayNumber - schedule.Date.DayNumber) % 7 == 0))?.Party;
                 if (scheduledParty is not null && PartySettlement.Valid(scheduledParty))
                 {
-                    sharedPartyId = scheduledParty.Id;
                     preset.SelectedItem = ((PartyPreset[])preset.ItemsSource).FirstOrDefault(party => party.Id == scheduledParty.Id);
                     settlement.Apply(scheduledParty, source.Ocid);
                 }
             }
             UpdateMode();
-            async Task LoadMarket()
-            {
-                try { market = await _lootMarket.GetAsync(_supportLifetime.Token); }
-                catch (Exception error) when (error is System.Net.Http.HttpRequestException or System.Text.Json.JsonException or InvalidDataException or OperationCanceledException) { marketFailed = true; }
-                if (!_closed && _lootDialogOpen) UpdateMarket();
-            }
-            _ = LoadMarket();
             saveButton.Click += (_, _) =>
             {
                 if (_closed || _dataDeleting) { errorText.Text = "앱 상태가 바뀌었어요. 창을 다시 열어주세요."; return; }

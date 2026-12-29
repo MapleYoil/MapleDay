@@ -1002,7 +1002,7 @@
                 <Button Tag="close" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsCloseLabel" Text="창 닫기" FontSize="12" /></Button>
                 <Button Tag="startup" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsStartupLabel" Text="Windows 자동 실행" FontSize="12" /></Button>
                 <Button Tag="window" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsWindowLabel" Text="창 크기" FontSize="12" /></Button>
-                <Button Tag="sync" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsSyncLabel" Text="PC 간 기록 동기화" FontSize="12" /></Button>
+                <Button Tag="sync" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsSyncLabel" Text="기록 백업" FontSize="12" /></Button>
                 <Button Tag="web" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsWebLabel" Text="웹에서 보기" FontSize="12" /></Button>
                 <Button Tag="data" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsDataLabel" Text="앱 데이터" FontSize="12" /></Button>
                 <Button Tag="privacy" Click="SettingsSectionButton_Click" Style="{StaticResource SettingsSectionButtonStyle}"><TextBlock x:Name="SettingsPrivacyLabel" Text="개인정보처리방침" FontSize="12" /></Button>
@@ -1016,7 +1016,6 @@
                     <StackPanel Spacing="12">
                         <TextBlock Text="앱 업데이트" FontSize="18" FontWeight="SemiBold" />
                         <TextBlock x:Name="AppVersionText" Style="{StaticResource SecondaryText}" />
-                        <ToggleSwitch x:Name="AutomaticUpdatesToggle" Header="새 버전 자동 확인 및 다운로드" Toggled="AutomaticUpdatesToggle_Toggled" />
                         <ToggleSwitch x:Name="UpdateNotificationsToggle" Header="앱 업데이트 알림" OnContent="켜짐" OffContent="꺼짐" Toggled="UpdateNotificationsToggle_Toggled" />
                         <TextBlock x:Name="UpdateNotificationsHint" Text="새 버전이 준비되면 Windows 알림과 앱 알림을 보내고 작업 표시줄·트레이·설정에 ①을 표시합니다. 기본은 꺼짐이며, 꺼도 자동 확인·다운로드는 계속됩니다. 알림 메뉴의 전체 알림이 꺼져 있으면 표시되지 않습니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
                         <TextBlock x:Name="UpdateStatusText" Text="업데이트를 확인할 수 있습니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -1028,10 +1027,9 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Expander>
-                        <ProgressBar x:Name="UpdateDownloadProgress" Visibility="Collapsed" Minimum="0" Maximum="100" AutomationProperties.Name="업데이트 다운로드 진행도" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button x:Name="CheckUpdateButton" Content="업데이트 확인" Click="CheckUpdateButton_Click" />
-                            <Button x:Name="InstallUpdateButton" Content="업데이트하고 다시 시작" Click="InstallUpdateButton_Click" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" />
+                            <Button x:Name="InstallUpdateButton" Content="Microsoft Store 열기" Click="InstallUpdateButton_Click" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" />
                             <Button Content="모든 업데이트 내역 보기" Click="AllUpdateHistoryButton_Click" />
                         </StackPanel>
                     </StackPanel>
@@ -1130,12 +1128,9 @@
                 <Border x:Name="SettingsPrivacySection" Padding="24" CornerRadius="16" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
                     <StackPanel Spacing="12">
                         <TextBlock Text="개인정보처리방침" FontSize="18" FontWeight="SemiBold" />
-                        <ToggleSwitch x:Name="UsageAnalyticsToggle" Header="사용자·설치 수 집계" OnContent="켜짐" OffContent="꺼짐" Toggled="TelemetryToggle_Toggled" />
-                        <TextBlock Text="등록한 키의 최고 레벨 캐릭터 닉네임·레벨·서버를 함께 보냅니다. 관리자 콘솔의 유저 목록과 평균 레벨·서버 분포에 사용하며, 대표 캐릭터가 바뀌어도 같은 사용자로 집계합니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
-                        <ToggleSwitch x:Name="AnonymousUsageToggle" Header="집계를 익명으로 보내기" OnContent="캐릭터 정보 보내지 않음" OffContent="닉네임·레벨·서버 함께 보내기" Toggled="TelemetryToggle_Toggled" />
-                        <ToggleSwitch x:Name="ErrorReportingToggle" Header="오류 자동 보고" OnContent="켜짐" OffContent="꺼짐" Toggled="TelemetryToggle_Toggled" />
-                        <TextBlock Text="오류 종류, 앱 내부 위치, 버전만 전송합니다. API 키·닉네임·문의 내용·오류 메시지·파일 경로는 포함하지 않습니다. 종료 오류는 다음 실행에 전송합니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="TelemetryStatus" Text="집계와 오류 보고는 각각 끌 수 있습니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
+                        <ToggleSwitch x:Name="ErrorReportingToggle" Header="익명 오류 자동 보고" OnContent="켜짐" OffContent="꺼짐" Toggled="TelemetryToggle_Toggled" />
+                        <TextBlock Text="오류 유형과 앱 내부 위치, 버전, 발생 시각 등 진단 정보만 보냅니다. 설치 식별자와 오류 메시지는 보내지 않습니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ErrorReportingStatus" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
                         <TextBlock Text="API 키와 캐릭터 정보, 문의·건의사항의 처리 및 보관 기준을 확인할 수 있습니다." Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
                         <Button Content="개인정보처리방침 보기" Click="PrivacyPolicyButton_Click" />
                     </StackPanel>

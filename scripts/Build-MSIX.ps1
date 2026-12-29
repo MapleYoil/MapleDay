@@ -69,6 +69,8 @@ $manifest.Save($generatedManifest)
 $assets = Join-Path $buildDirectory 'PackageAssets'
 python (Join-Path $PSScriptRoot 'PreparePackageAssets.py') $assets
 if ($LASTEXITCODE -ne 0) { throw 'MSIX package logo preparation failed.' }
+$assetFiles = Get-ChildItem -LiteralPath $assets -Filter '*.png' -File | Sort-Object Name
+$assetPaths = @($assetFiles | ForEach-Object { 'PackageAssets\{0}' -f $_.Name })
 
 # Map the app body to the package root so existing ms-appx:///Assets paths stay valid.
 # No second executable deployment folder or copy of the entire runtime is created.
@@ -82,9 +84,9 @@ foreach ($file in Get-ChildItem -LiteralPath $appDirectory -Recurse -File | Sort
 # Reindex resources for the Store identity while preserving embedded XAML and SDK resources.
 $packageResources = Join-Path $buildDirectory 'resources.pri'
 & (Join-Path $PSScriptRoot 'PreparePackageResources.ps1') -SourcePri (Join-Path $appDirectory 'MapleDay.pri') `
-    -OutputPri $packageResources -SdkBin $SdkBin -IndexName ([string]$manifest.Package.Identity.Name)
+    -OutputPri $packageResources -SdkBin $SdkBin -IndexName ([string]$manifest.Package.Identity.Name) -AssetPaths $assetPaths
 $mapping.Add(('"{0}" "resources.pri"' -f $packageResources))
-foreach ($file in Get-ChildItem -LiteralPath $assets -File) {
+foreach ($file in $assetFiles) {
     $mapping.Add(('"{0}" "PackageAssets\{1}"' -f $file.FullName, $file.Name))
 }
 $mappingPath = Join-Path $buildDirectory 'mapping.txt'

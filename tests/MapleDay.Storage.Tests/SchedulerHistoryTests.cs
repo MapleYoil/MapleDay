@@ -133,6 +133,41 @@ public sealed class SchedulerHistoryTests
     }
 
     private static string Temporary() => Path.Combine(Path.GetTempPath(), "MapleDay-History-Test-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task ReplacingSnapshotsWithPartialDataDoesNotDropEarlierCrystalIncome()
+    {
+        var directory = Temporary();
+        try
+        {
+            var store = new SchedulerHistoryStore(directory);
+            var firstWeek = new DateOnly(2026, 12, 3);
+            var secondWeek = firstWeek.AddDays(7);
+            var now = new DateTimeOffset(firstWeek.ToDateTime(new(12, 0)), TimeSpan.FromHours(9));
+            var cleared = JsonSerializer.Deserialize<SchedulerState>("""{"character_name":"캐릭터","boss_contents":[{"content_name":"스우","cycle":"bossWeekly","difficulty":"hard","registration_flag":true,"complete_flag":true}]}""")!;
+            await store.SaveAsync("key", "id", new(firstWeek, cleared, false, now), default);
+            await store.SaveAsync("key", "id", new(secondWeek, cleared, false, now.AddDays(7)), default);
+            var original = BossIncome.Calculate(await store.LoadAsync("key", "id", default), secondWeek);
+            Assert.Equal(2, original.Records.Count);
+            Assert.True(original.Total > 0);
+
+            using var http = new HttpClient(new Handler((_, _) => Task.FromResult(Json("""{"character_name":"캐릭터","boss_contents":[]}"""))));
+            using var api = new NexonApiClient(http);
+            var loader = new SchedulerHistoryLoader(api, store);
+            var refreshed = await loader.LoadAsync("id", "key", now.AddDays(7).AddHours(1), default);
+            Assert.Empty(refreshed.Current.Bosses!);
+            Assert.Equal(original.Total, BossIncome.Calculate(refreshed.Snapshots, secondWeek).Total);
+
+            var restarted = await loader.RestoreAsync("id", "key", now.AddDays(14), default);
+            Assert.NotNull(restarted);
+            var income = BossIncome.Calculate(restarted.Snapshots, restarted.Today);
+            Assert.Equal(original.Total, income.Sum(firstWeek, restarted.Today));
+            Assert.Equal(0, income.Weekly);
+            Assert.Equal(2, income.Records.Count);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     [Fact]
     public async Task ExtremeCompletionIsRetainedAcrossZeroRefreshFinalizationAndWeekReset()
     {

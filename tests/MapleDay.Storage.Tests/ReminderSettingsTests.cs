@@ -1,10 +1,45 @@
 using System.Text.Json;
+using MapleDay.Core;
 using MapleDay.Services;
 
 namespace MapleDay.Storage.Tests;
 
 public sealed class ReminderSettingsTests
 {
+    [Fact]
+    public void StoredBossRemindersBecomeReadAtTheirKoreanThursdayReset()
+    {
+        var thursday = new DateTimeOffset(2026, 12, 3, 0, 0, 0, SchedulerReminders.Korea);
+        var previousWeek = thursday.AddDays(-7);
+        var settings = new AppSettings
+        {
+            RemindersEnabled = false,
+            ReminderNotices =
+            [
+                new() { Kind = ReminderKind.WeeklyBoss, Reset = previousWeek, IsStartup = true },
+                new() { Kind = ReminderKind.WeeklyBoss, Reset = thursday },
+                new() { Kind = ReminderKind.WeeklyBoss, Reset = thursday.AddDays(7) },
+                new() { Kind = ReminderKind.WeeklyBoss },
+                new() { Kind = ReminderKind.WeeklyQuest, Reset = thursday },
+                new() { Kind = ReminderKind.DailyQuest, Reset = thursday },
+                new() { Kind = ReminderKind.WeeklyBoss, Reset = thursday, AnnouncementTitle = "공지" }
+            ]
+        };
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings))!;
+
+        Assert.True(restored.MarkExpiredBossRemindersRead(thursday.AddTicks(-1).ToUniversalTime()));
+        Assert.True(restored.ReminderNotices[0].Read);
+        Assert.All(restored.ReminderNotices.Skip(1), notice => Assert.False(notice.Read));
+
+        Assert.True(restored.MarkExpiredBossRemindersRead(thursday.ToOffset(TimeSpan.FromHours(-8))));
+        Assert.True(restored.ReminderNotices[1].Read);
+        Assert.All(restored.ReminderNotices.Skip(2), notice => Assert.False(notice.Read));
+        Assert.False(restored.MarkExpiredBossRemindersRead(thursday.AddMinutes(1)));
+        var saved = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(restored))!;
+        Assert.All(saved.ReminderNotices.Take(2), notice => Assert.True(notice.Read));
+        Assert.Equal(7, saved.ReminderNotices.Count);
+    }
+
     [Fact]
     public void AnnouncementNotificationsDefaultOffAndChoicesCheckpointsRoundTrip()
     {

@@ -45,12 +45,7 @@ public sealed class SchedulerHistoryStore(string? root = null)
             if (File.Exists(path))
                 try { previous = JsonSerializer.Deserialize<SchedulerSnapshot>(await File.ReadAllTextAsync(path, token)); }
                 catch (JsonException) { }
-            snapshot = snapshot with
-            {
-                State = snapshot.State ?? previous?.State,
-                ExtremeMonsterParkCompleted = snapshot.ExtremeMonsterParkCompleted || SchedulerReminders.ExtremeMonsterParkComplete(snapshot.State)
-                    || previous is not null && (previous.ExtremeMonsterParkCompleted || SchedulerReminders.ExtremeMonsterParkComplete(previous.State))
-            };
+            snapshot = snapshot.WithCompletionEvidence(previous);
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(snapshot), token);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, path, true);

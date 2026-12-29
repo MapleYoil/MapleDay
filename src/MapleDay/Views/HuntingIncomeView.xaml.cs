@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MapleDay.Views;
 
-public sealed record HuntCharacter(string Ocid, string Label, int Level, string World);
+public sealed record HuntCharacter(string Ocid, string Label, int Level);
 public sealed record HuntRow(HuntingIncomeRecord Record, string Label) { public override string ToString() => Label; }
 public sealed partial class HuntingIncomeView : UserControl
 {
@@ -16,8 +16,6 @@ public sealed partial class HuntingIncomeView : UserControl
     public event EventHandler<DateOnly>? DateSelected;
     private AppSettings? _settings;
     private IncomeDisplay _display = new();
-    private readonly LootMarketClient _market = new();
-    private FragmentMarketPrice? _price;
     private readonly Dictionary<NumberBox, TextBox> _editors = [];
     private readonly Dictionary<NumberBox, string> _liveNumbers = [];
     private bool _formattingNumber;
@@ -26,7 +24,6 @@ public sealed partial class HuntingIncomeView : UserControl
     private bool _saving;
     private bool _deleteDialogOpen;
     private HuntingIncomeRecord? _loadedRecord;
-    private int _marketGeneration;
     private List<HuntingIncomeRecord>? _bulkUndo;
     private List<HuntingIncomeRecord>? _bulkApplied;
     private HuntCharacter? Character => CharacterInput.SelectedItem as HuntCharacter;
@@ -41,7 +38,7 @@ public sealed partial class HuntingIncomeView : UserControl
         var previous = Character;
         var previousDate = DateInput.Date;
         var choices = characters.Where(owner => selectedOcid is null || owner.Ocid == selectedOcid)
-            .Select(owner => new HuntCharacter(owner.Ocid, owner.Name + " · " + owner.Character.World, owner.Character.Level, owner.Character.World)).ToArray();
+            .Select(owner => new HuntCharacter(owner.Ocid, owner.Name + " · " + owner.Character.World, owner.Character.Level)).ToArray();
         CharacterInput.ItemsSource = choices;
         CharacterInput.SelectedItem = choices.FirstOrDefault(owner => owner.Ocid == previous?.Ocid) ?? choices.FirstOrDefault();
         var today = SchedulerBossHistory.KoreanToday(DateTimeOffset.UtcNow);
@@ -54,10 +51,9 @@ public sealed partial class HuntingIncomeView : UserControl
         if (previous != Character || previousDate != DateInput.Date || Existing != _loadedRecord) LoadDay();
         else Calculate();
         RefreshRecords();
-        if (previous != Character) _ = LoadMarketAsync();
     }
     private void Character_Changed(object sender, SelectionChangedEventArgs args)
-    { if (_ready) { LoadDay(); _ = LoadMarketAsync(); } }
+    { if (_ready) LoadDay(); }
     public void SelectDate(DateOnly date)
     {
         if (!_ready || DateInput.Date is not null && Date == date) return;
@@ -208,27 +204,6 @@ public sealed partial class HuntingIncomeView : UserControl
         if (_settings is not null && !_saving && _bulkUndo is not null && ReferenceEquals(_settings.HuntingIncomeRecords, _bulkApplied))
             Persist(_bulkUndo, null, "방금 일괄 입력한 기록을 되돌렸어요.");
     }
-    private async Task LoadMarketAsync(bool refresh = false)
-    {
-        var generation = ++_marketGeneration; var owner = Character;
-        _price = null; MarketApply.IsEnabled = false;
-        if (owner is null) return;
-        MarketText.Text = "참고 시세 확인 중…";
-        MarketRefresh.IsEnabled = false;
-        try
-        {
-            var snapshot = await _market.GetAsync(refresh: refresh);
-            if (generation != _marketGeneration) return;
-            var region = owner.World.StartsWith("챌린저", StringComparison.Ordinal) ? "challengers" : "normal";
-            _price = snapshot.Fragments?.FirstOrDefault(row => row.Region == region && row.InputPriceMan is >= 1 and <= 9999);
-            MarketText.Text = _price is { } price ? $"참고 시세 {price.InputPriceMan}만 메소 · {price.Date:MM.dd}" : "참고 시세가 아직 없어요. 가격을 직접 입력할 수 있습니다.";
-            MarketApply.IsEnabled = _price is not null;
-        }
-        catch { if (generation == _marketGeneration) MarketText.Text = "시세를 확인하지 못했어요. 가격을 직접 입력할 수 있습니다."; }
-        finally { if (generation == _marketGeneration) MarketRefresh.IsEnabled = true; }
-    }
-    private async void MarketRefresh_Click(object sender, RoutedEventArgs args) => await LoadMarketAsync(true);
-    private void Market_Click(object sender, RoutedEventArgs args) { if (_price is { } price) FragmentPrice.Value = price.InputPriceMan; }
     private void Save_Click(object sender, RoutedEventArgs args)
     {
         if (_settings is null || _saving || DateInput.Date is null) return;
@@ -340,6 +315,6 @@ public sealed partial class HuntingIncomeView : UserControl
         if (Records.SelectedItem is not HuntRow row) return;
         _ready = false;
         CharacterInput.SelectedItem = (CharacterInput.ItemsSource as HuntCharacter[] ?? []).FirstOrDefault(owner => owner.Ocid == row.Record.Ocid);
-        _ready = true; LoadDay(); _ = LoadMarketAsync();
+        _ready = true; LoadDay();
     }
 }

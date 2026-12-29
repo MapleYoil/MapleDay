@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     private string? _notificationLandingPage;
     private string? _expandedSupportTicketId;
     private bool _supportRefreshAgain, _supportReplySending;
+    private Task? _supportWatch;
     private string? _supportReplyRequest, _supportReplyBody, _supportReplyRequestTicket;
 
     private void InitializeSupport()
@@ -42,12 +43,6 @@ public sealed partial class MainWindow
         };
         _windowsNotifications.Initialize(SupportNotificationInvoked);
         _replyTimer.Tick += async (_, _) => await RefreshSupportAsync(showErrors: false);
-        _ = _support.WatchAsync(() => DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_closed || _dataDeleting) return;
-            if (_supportRefreshing) _supportRefreshAgain = true;
-            else _ = RefreshSupportAsync(showErrors: false);
-        }), _supportLifetime.Token);
         Closed += (_, _) =>
         {
             _replyTimer.Stop();
@@ -57,9 +52,21 @@ public sealed partial class MainWindow
         };
     }
 
+    private void StartSupportWatch()
+    {
+        if (_supportWatch is { IsCompleted: false }) return;
+        _supportWatch = _support.WatchAsync(() => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || _dataDeleting) return;
+            if (_supportRefreshing) _supportRefreshAgain = true;
+            else _ = RefreshSupportAsync(showErrors: false);
+        }), _supportLifetime.Token);
+    }
+
     private async Task InitializeSupportForLaunchAsync()
     {
         UpdateSupportLogin();
+        StartSupportWatch();
         // Pending requests retain their idempotency ID in SupportClient only.
         // They must not populate a new inquiry form at startup.
         await RefreshSupportAsync(showErrors: false);
@@ -122,6 +129,7 @@ public sealed partial class MainWindow
             var kind = ((ComboBoxItem)SupportKind.SelectedItem).Tag.ToString()!;
             await _support.SubmitAsync(kind, character.Name, subject, body, _supportLifetime.Token);
             if (_closed) return;
+            StartSupportWatch();
             SupportSubject.Text = SupportBody.Text = "";
             ShowSupportMessage(kind == "suggestion" ? "건의사항이 접수됐어요. 완료·반려 결과는 이곳과 Windows 알림에서 확인할 수 있어요." : "문의가 접수됐어요. 답변이 도착하면 이곳과 Windows 알림에서 확인할 수 있어요.", InfoBarSeverity.Success);
             await RefreshSupportAsync(showErrors: false);

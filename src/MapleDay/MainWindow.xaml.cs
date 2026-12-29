@@ -17,7 +17,6 @@ public sealed partial class MainWindow : Window
     private readonly CharacterCacheStore _characterCache = new();
     private readonly CharacterApiKeyMap _characterApiKeys = new();
     private readonly CharacterImageLoader _images = new();
-    private readonly PartyShareService _partyShares = new();
     private CancellationTokenSource? _loadCts;
     private string _apiKey = "";
     private bool _busy;
@@ -59,18 +58,11 @@ public sealed partial class MainWindow : Window
         InitializeWebHost();
         InitializeIncomeDisplay();
         InitializeCalendar();
-        PartyPage.SetShareService(_partyShares);
         CharacterInfoPage.SelectionChanged += (_, _) =>
         {
             if (_currentPage == "character-info") BackButton.IsEnabled = _backStack.Count > 0 || CharacterInfoPage.HasSelection;
         };
         PartyPage.Changed += (_, _) => CalendarPanel.SetContext(_settings, SchedulerAvatars);
-        _partyShares.Changed += (_, _) =>
-        {
-            if (_closed || _dataDeleting) return;
-            PartyPage.SetContext(_settings, SchedulerAvatars); CalendarPanel.SetContext(_settings, SchedulerAvatars);
-            RefreshManualIncome();
-        };
         RecordSyncPanel.Changed += async (_, _) =>
         {
             if (_closed || _dataDeleting) return;
@@ -93,7 +85,6 @@ public sealed partial class MainWindow : Window
             _apiKey = "";
             ApiKeyInput.Password = "";
             await RecordSyncPanel.StopAsync();
-            await _partyShares.StopAsync();
         };
     }
 
@@ -116,12 +107,10 @@ public sealed partial class MainWindow : Window
         _calendarTimer.Start();
         StartAutomaticUpdates();
         StartTelemetry();
-        await RecordSyncPanel.InitializeAsync(_settings);
-        await _partyShares.InitializeAsync(_settings, DispatcherQueue);
+        RecordSyncPanel.Initialize(_settings);
         await Task.WhenAll(InitializeCharactersForLaunchAsync(), InitializeSupportForLaunchAsync(),
             RefreshAnnouncementsAsync(showErrors: false, startup: true));
         _ = RefreshCalendarAsync();
-        _ = SendTelemetryAsync();
     }
 
     private async Task InitializeCharactersForLaunchAsync()
@@ -495,7 +484,6 @@ public sealed partial class MainWindow : Window
             token.ThrowIfCancellationRequested();
             UpdateRepresentativeCharacter();
             await SaveKeyProfilesAsync();
-            _ = SendTelemetryAsync();
             if (failed > 0)
             {
                 ShowError($"캐릭터 {failed}개의 기본 정보를 불러오지 못했어요", "목록 정보는 그대로 표시했습니다. 새로고침으로 다시 조회할 수 있어요.", false, characterListOnly: true);

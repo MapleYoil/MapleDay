@@ -112,10 +112,17 @@ public class LootAndForecastTests
     [InlineData("감시자 칼로스", "normal", "생명의 연마석", true)]
     [InlineData("최초의 대적자", "hard", "생명의 연마석", true)]
     [InlineData("카링", "normal", "생명의 연마석", true)]
+    [InlineData("카링", "normal", "신념의 연마석", false)]
+    [InlineData("카링", "hard", "신념의 연마석", true)]
+    [InlineData("카링", "hard", "생명의 연마석", false)]
+    [InlineData("카링", "extreme", "신념의 연마석", true)]
+    [InlineData("카링", "extreme", "생명의 연마석", false)]
     [InlineData("찬란한 흉성", "hard", "생명의 연마석", true)]
     [InlineData("벨로나", "easy", "생명의 연마석", false)]
-    [InlineData("벨로나", "hard", "생명의 연마석", true)]
-    [InlineData("벨로나", "hard", "신념의 연마석", false)]
+    [InlineData("벨로나", "normal", "생명의 연마석", true)]
+    [InlineData("벨로나", "normal", "신념의 연마석", false)]
+    [InlineData("벨로나", "hard", "생명의 연마석", false)]
+    [InlineData("벨로나", "hard", "신념의 연마석", true)]
     [InlineData("림보", "normal", "생명의 연마석", true)]
     [InlineData("림보", "normal", "신념의 연마석", false)]
     [InlineData("림보", "hard", "신념의 연마석", true)]
@@ -124,4 +131,19 @@ public class LootAndForecastTests
     [InlineData("유피테르", "normal", "신념의 연마석", true)]
     public void PolishingStonesMatchOfficialDifficultyRewards(string boss, string difficulty, string name, bool available)
         => Assert.Equal(available, BossLootCatalog.ForBoss(boss, difficulty).Any(item => item.Name == name));
+
+    [Theory]
+    [InlineData("카링", "hard")]
+    [InlineData("카링", "extreme")]
+    [InlineData("벨로나", "hard")]
+    public void PreviouslyRecordedLifeStoneRemainsEditableAndCountsAsIncome(string boss, string difficulty)
+    {
+        var day = new DateOnly(2026, 12, 5);
+        var previous = new BossLootRecord("old", "character", day, boss, "2539001", "생명의 연마석", "equal", 100, 2, Difficulty: difficulty);
+        Assert.Equal(50, BossLoot.Sum([previous], day, day));
+        Assert.Contains(BossLootCatalog.ForBoss(boss, difficulty, previous), item => item.Id == previous.ItemId);
+        Assert.DoesNotContain(BossLootCatalog.ForBoss(boss, difficulty), item => item.Id == previous.ItemId);
+        var otherBoss = boss == "카링" ? "벨로나" : "카링";
+        Assert.DoesNotContain(BossLootCatalog.ForBoss(otherBoss, "hard", previous), item => item.Id == previous.ItemId);
+    }
 }

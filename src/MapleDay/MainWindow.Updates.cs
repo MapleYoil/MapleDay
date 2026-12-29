@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using MapleDay.Core;
 using MapleDay.Services;
@@ -12,16 +11,14 @@ namespace MapleDay;
 
 public sealed partial class MainWindow
 {
-    private readonly AppUpdateClient _updates = new();
+    private const string GitHubReleasesUrl = "https://github.com/MapleYoil/MapleDay/releases/latest";
     private readonly GitHubDocumentClient _githubDocuments = new();
-    private readonly IncrementalUpdateClient _incrementalUpdates = new();
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private CancellationTokenSource? _updateRequest;
-    private bool _updatesInitialized, _updateChecking, _updateInstalling;
+    private bool _updatesInitialized, _updateChecking;
     private bool _updateHistoryDialogOpen;
     private string _localUpdatePreview = "";
-    private AppUpdate? _readyUpdate;
-    private PreparedUpdate? _preparedUpdate;
+    private Version? _availableStoreVersion;
     private TaskbarUpdateBadge? _taskbarUpdateBadge;
     private StoreContext? _storeContext;
     private bool _storeUpdateAvailable;
@@ -48,19 +45,15 @@ public sealed partial class MainWindow
             { ShowReminderMessage("업데이트 알림의 읽음 상태를 저장하지 못했어요.", InfoBarSeverity.Warning); }
             RefreshReminderList();
         }
-        AutomaticUpdatesToggle.IsOn = _settings.AutomaticUpdates;
         UpdateNotificationsToggle.IsOn = _settings.UpdateNotifications;
-        AutomaticUpdatesToggle.IsEnabled = !WindowsStartup.IsPackaged;
-        if (WindowsStartup.IsPackaged)
+        UpdateNotificationsHint.Text = "스토어에 새 버전이 있으면 앱과 Windows에서 알려줍니다. 설치와 자동 업데이트는 Microsoft Store에서 관리합니다.";
+        if (!IsStoreInstall)
         {
-            AutomaticUpdatesToggle.Visibility = Visibility.Collapsed;
-            UpdateNotificationsHint.Text = "새 버전이 있으면 Windows·앱 알림과 ①을 표시합니다. MSIX 업데이트는 스토어 또는 새 MSIX 다운로드 페이지에서 진행합니다. 기본은 꺼짐입니다.";
-            CheckUpdateButton.Content = "업데이트 확인";
-            InstallUpdateButton.Content = IsStoreInstall ? "Microsoft Store 열기" : "새 MSIX 다운로드 페이지";
-            UpdateStatusText.Text = IsStoreInstall ? "Microsoft Store에서 자동 업데이트를 관리합니다."
-                : "직접 설치한 MSIX는 릴리즈에서 새 MSIX를 받아 설치해주세요. 저장된 데이터는 유지됩니다.";
+            UpdateNotificationsToggle.Visibility = UpdateNotificationsHint.Visibility = CheckUpdateButton.Visibility = Visibility.Collapsed;
+            InstallUpdateButton.Content = "GitHub 릴리즈 열기";
+            InstallUpdateButton.Visibility = Visibility.Visible;
         }
-        else UpdateStatusText.Text = "실행 시와 6시간마다 새 버전을 확인하고 변경된 파일만 내려받습니다. 설치기 없이 적용 후 다시 시작합니다.";
+        UpdateStatusText.Text = IsStoreInstall ? "Microsoft Store에서 업데이트를 관리합니다." : "심각한 버그 수정판은 GitHub 릴리즈에서 받을 수 있습니다.";
         LoadLocalUpdatePreview();
         _updateTimer.Tick += (_, _) => StartAutomaticUpdates();
         Closed += (_, _) => { StopUpdates(); _githubDocuments.Dispose(); _taskbarUpdateBadge?.Dispose(); };
@@ -69,8 +62,7 @@ public sealed partial class MainWindow
 
     private void StartAutomaticUpdates()
     {
-        if ((WindowsStartup.IsPackaged ? !_settings.UpdateNotifications : !_settings.AutomaticUpdates)
-            || _closed || _dataDeleting || _updateInstalling) return;
+        if (!IsStoreInstall || !_settings.UpdateNotifications || _closed || _dataDeleting) return;
         _updateTimer.Start();
         _ = CheckForUpdatesAsync();
     }
@@ -81,31 +73,12 @@ public sealed partial class MainWindow
         _updateRequest?.Cancel();
     }
 
-    private void AutomaticUpdatesToggle_Toggled(object sender, RoutedEventArgs args)
-    {
-        if (!_updatesInitialized || _dataDeleting || _updateInstalling) return;
-        var previous = _settings.AutomaticUpdates;
-        _settings.AutomaticUpdates = AutomaticUpdatesToggle.IsOn;
-        try { _settings.Save(); }
-        catch (Exception error) when (IsStorageError(error))
-        {
-            _settings.AutomaticUpdates = previous;
-            _updatesInitialized = false;
-            AutomaticUpdatesToggle.IsOn = previous;
-            _updatesInitialized = true;
-            UpdateStatusText.Text = "자동 업데이트 설정을 저장하지 못했어요.";
-            return;
-        }
-        if (_settings.AutomaticUpdates) StartAutomaticUpdates();
-        else { StopUpdates(); UpdateStatusText.Text = "자동 확인을 껐습니다. 업데이트 확인 버튼으로 직접 확인할 수 있습니다."; }
-    }
-
     private async void CheckUpdateButton_Click(object sender, RoutedEventArgs args)
         => await CheckForUpdatesAsync();
 
     private void UpdateNotificationsToggle_Toggled(object sender, RoutedEventArgs args)
     {
-        if (!_updatesInitialized || _dataDeleting || _updateInstalling) return;
+        if (!_updatesInitialized || _dataDeleting) return;
         var previous = _settings.UpdateNotifications;
         _settings.UpdateNotifications = UpdateNotificationsToggle.IsOn;
         try { _settings.Save(); }
@@ -120,21 +93,16 @@ public sealed partial class MainWindow
         }
         NotifyPreparedUpdate();
         RefreshUpdateBadge();
-        if (WindowsStartup.IsPackaged)
-        {
-            if (_settings.UpdateNotifications) StartAutomaticUpdates();
-            else StopUpdates();
-        }
+        if (_settings.UpdateNotifications) StartAutomaticUpdates();
+        else StopUpdates();
     }
 
     private void RefreshUpdateBadge()
     {
-        var available = IsStoreInstall ? _storeUpdateAvailable
-            : _readyUpdate is not null && (_preparedUpdate is not null || WindowsStartup.IsPackaged);
         var unread = _settings.ReminderNotices.Any(notice => !notice.Read && notice.AnnouncementTitle == "앱 업데이트");
-        var visible = available && unread && _settings.UpdateNotifications
+        var visible = _storeUpdateAvailable && unread && _settings.UpdateNotifications
             && _settings.RemindersEnabled
-            && !_closed && !_dataDeleting && !_updateInstalling;
+            && !_closed && !_dataDeleting;
         SettingsUpdateBadge.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(SettingsNavigationItem, visible ? "설정, 새 버전이 있습니다. 업데이트를 확인할 수 있습니다." : "설정");
         ToolTipService.SetToolTip(SettingsNavigationItem, visible ? "① 새 버전 있음 · 설정에서 업데이트" : "설정");
@@ -171,101 +139,65 @@ public sealed partial class MainWindow
         var currentPackage = Windows.ApplicationModel.Package.Current.Id.Name;
         var updates = await _storeContext.GetAppAndOptionalStorePackageUpdatesAsync();
         token.ThrowIfCancellationRequested();
-        return updates.Any(update => string.Equals(update.Package.Id.Name, currentPackage, StringComparison.OrdinalIgnoreCase));
+        var update = updates.FirstOrDefault(item => string.Equals(item.Package.Id.Name, currentPackage, StringComparison.OrdinalIgnoreCase));
+        if (update is null) return false;
+        var version = update.Package.Id.Version;
+        var candidate = new Version(version.Major, version.Minor, version.Build, version.Revision);
+        if (candidate > CurrentAppVersion) _availableStoreVersion = candidate;
+        return true;
     }
 
     private async Task CheckForUpdatesAsync()
     {
-        if (_updateChecking || _updateInstalling || _closed || _dataDeleting) return;
+        if (!IsStoreInstall || _updateChecking || _closed || _dataDeleting) return;
         _updateChecking = true;
-        var request = new CancellationTokenSource();
+        using var request = new CancellationTokenSource();
         _updateRequest = request;
         CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = false;
-        UpdateStatusText.Text = IsStoreInstall ? "Microsoft Store에서 새 버전 확인 중…" : "GitHub에서 새 버전 확인 중…";
+        UpdateStatusText.Text = "Microsoft Store에서 새 버전 확인 중…";
         try
         {
-            _storeUpdateAvailable = false;
-            if (IsStoreInstall)
-            {
-                _storeUpdateAvailable = await CheckStoreUpdateAsync(request.Token);
-                if (!_storeUpdateAvailable)
-                {
-                    _readyUpdate = null;
-                    MarkUpdateNoticesRead(clearUnavailableStoreVersion: true);
-                    UpdateStatusText.Text = "Microsoft Store에서 최신 버전을 사용 중입니다.";
-                    ShowLocalUpdatePreview();
-                    return;
-                }
-            }
-            var update = await _updates.CheckAsync(CurrentAppVersion, request.Token);
+            _availableStoreVersion = null;
+            _storeUpdateAvailable = await CheckStoreUpdateAsync(request.Token);
             if (_closed || _dataDeleting) return;
-            _readyUpdate = null;
-            if (_preparedUpdate is { } previous) { Directory.Delete(previous.Directory, true); _preparedUpdate = null; }
-            InstallUpdateButton.Visibility = Visibility.Collapsed;
+            InstallUpdateButton.Visibility = _storeUpdateAvailable ? Visibility.Visible : Visibility.Collapsed;
             UpdateDetailsExpander.Visibility = Visibility.Collapsed;
-            RefreshUpdateBadge();
-            if (update is null)
+            if (!_storeUpdateAvailable)
             {
-                if (IsStoreInstall)
-                {
-                    InstallUpdateButton.Visibility = Visibility.Visible;
-                    UpdateStatusText.Text = "Microsoft Store에 설치 가능한 새 버전이 있어요.";
-                    NotifyPreparedUpdate(); RefreshUpdateBadge();
-                    return;
-                }
-                UpdateStatusText.Text = "최신 버전을 사용 중입니다.";
+                MarkUpdateNoticesRead(clearUnavailableStoreVersion: true);
+                UpdateStatusText.Text = "Microsoft Store에서 최신 버전을 사용 중입니다.";
                 ShowLocalUpdatePreview();
                 return;
             }
-            var historyJson = await _githubDocuments.UpdateHistoryAsync(allowCachedFallback: false, request.Token);
-            var pendingHistory = UpdateHistoryCatalog.Between(UpdateHistoryCatalog.Parse(historyJson), CurrentAppVersion, update.Version);
-            if (pendingHistory.Count == 0 || pendingHistory[0].Version != update.Version)
-                throw new InvalidDataException("최신 업데이트 내역을 확인하지 못했어요. 잠시 후 다시 시도해주세요.");
-            ShowUpdateDetails(update.Version, UpdateHistoryCatalog.ToMarkdown(pendingHistory), pendingHistory);
-            if (WindowsStartup.IsPackaged)
+
+            UpdateStatusText.Text = "Microsoft Store에 설치 가능한 새 버전이 있어요.";
+            NotifyPreparedUpdate();
+            RefreshUpdateBadge();
+            try
             {
-                _readyUpdate = update;
-                InstallUpdateButton.Visibility = Visibility.Visible;
-                UpdateStatusText.Text = $"{update.Version} 새 버전이 있어요. 변경사항을 확인한 뒤 업데이트할 수 있습니다.";
-                NotifyPreparedUpdate(); RefreshUpdateBadge();
-                return;
+                var json = await _githubDocuments.UpdateHistoryAsync(allowCachedFallback: true, request.Token);
+                if (_closed || _dataDeleting || request.IsCancellationRequested) return;
+                var history = UpdateHistoryCatalog.Parse(json);
+                var pending = UpdateHistoryCatalog.Between(history, CurrentAppVersion, _availableStoreVersion ?? history[0].Version);
+                if (pending.Count > 0)
+                    ShowUpdateDetails(pending[0].Version, UpdateHistoryCatalog.ToMarkdown(pending), pending);
             }
-            UpdateDownloadProgress.Value = 0;
-            UpdateDownloadProgress.Visibility = Visibility.Visible;
-            UpdateStatusText.Text = $"{update.Version} 다운로드 중…";
-            var progress = new Progress<double>(value =>
-            {
-                if (!_closed && !_dataDeleting && !request.IsCancellationRequested) UpdateDownloadProgress.Value = value;
-            });
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapleDay", "updates");
-            var launcher = WindowsStartup.FindLauncher(AppContext.BaseDirectory)
-                ?? throw new InvalidDataException("배포 폴더의 MapleDay.exe로 실행한 뒤 업데이트해주세요.");
-            var manifestFile = await _updates.DownloadAsync(update, directory, null, request.Token);
-            if (new FileInfo(manifestFile).Length > 4 * 1024 * 1024) throw new InvalidDataException("업데이트 파일 목록이 너무 큽니다.");
-            var manifest = IncrementalUpdatePolicy.Parse(await File.ReadAllTextAsync(manifestFile, request.Token), update);
-            UpdateStatusText.Text = $"{update.Version} 변경된 파일 확인 및 다운로드 중…";
-            var prepared = await _incrementalUpdates.PrepareAsync(manifest, Path.GetDirectoryName(launcher)!, directory, progress, request.Token);
-            if (_closed || _dataDeleting) return;
-            _readyUpdate = update; _preparedUpdate = prepared;
-            InstallUpdateButton.Visibility = Visibility.Visible;
-            UpdateStatusText.Text = $"{update.Version} 준비 완료 · 변경 {prepared.ChangedFiles}개 · 다운로드 {prepared.DownloadSize / 1024.0 / 1024.0:0.0}MB. 설치기 없이 적용하고 다시 시작합니다.";
-            NotifyPreparedUpdate(); RefreshUpdateBadge();
+            catch (Exception error) when (error is HttpRequestException or IOException or JsonException or InvalidOperationException
+                or KeyNotFoundException or FormatException or OperationCanceledException) { }
         }
-        catch (OperationCanceledException)
-        { if (!_closed && !_dataDeleting) UpdateStatusText.Text = request.IsCancellationRequested ? "업데이트 다운로드를 중단했습니다." : "연결 시간이 초과됐어요. 업데이트 확인을 다시 눌러주세요."; }
-        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or System.Runtime.InteropServices.COMException)
-        { if (!_closed && !_dataDeleting) UpdateStatusText.Text = error is InvalidDataException ? error.Message : "업데이트를 확인하거나 내려받지 못했어요. 잠시 후 다시 시도해주세요."; }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            if (!_closed && !_dataDeleting) UpdateStatusText.Text = "업데이트 확인을 중단했습니다.";
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException or OperationCanceledException)
+        {
+            if (!_closed && !_dataDeleting) UpdateStatusText.Text = "업데이트를 확인하지 못했어요. Microsoft Store에서 확인해주세요.";
+        }
         finally
         {
             _updateRequest = null;
-            request.Dispose();
             _updateChecking = false;
-            if (!_closed)
-            {
-                CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = true;
-                UpdateDownloadProgress.Visibility = Visibility.Collapsed;
-                RefreshUpdateBadge();
-            }
+            CheckUpdateButton.IsEnabled = InstallUpdateButton.IsEnabled = true;
         }
     }
 
@@ -391,84 +323,27 @@ public sealed partial class MainWindow
 
     private void NotifyPreparedUpdate()
     {
-        var available = IsStoreInstall ? _storeUpdateAvailable
-            : _readyUpdate is not null && (_preparedUpdate is not null || WindowsStartup.IsPackaged);
-        if (!available || !_settings.UpdateNotifications || !_settings.RemindersEnabled
-            || _closed || _dataDeleting || _updateInstalling) return;
-        var version = _readyUpdate?.Version.ToString() ?? "store";
+        if (!_storeUpdateAvailable || !_settings.UpdateNotifications || !_settings.RemindersEnabled
+            || _closed || _dataDeleting) return;
+        var version = _availableStoreVersion?.ToString(4) ?? "store";
         if (_settings.NotifiedUpdateVersion == version) return;
         var previous = _settings.NotifiedUpdateVersion;
         _settings.NotifiedUpdateVersion = version;
-        var message = IsStoreInstall && _readyUpdate is null ? "Microsoft Store에 설치 가능한 새 버전이 있어요. 설정에서 업데이트할 수 있습니다."
-            : WindowsStartup.IsPackaged ? $"{version} 새 버전이 있어요. 설정에서 변경사항을 확인하고 업데이트할 수 있습니다."
-            : $"{version} 버전이 준비됐어요. 설정에서 변경사항을 확인하고 업데이트할 수 있습니다.";
-        if (!AddAnnouncementNotice("앱 업데이트", message, "mapleday:update", version: _readyUpdate?.Version.ToString()))
+        if (!AddAnnouncementNotice("앱 업데이트", "Microsoft Store에 설치 가능한 새 버전이 있어요.", "mapleday:update",
+            version: _availableStoreVersion?.ToString(4)))
             _settings.NotifiedUpdateVersion = previous;
     }
 
     private async void InstallUpdateButton_Click(object sender, RoutedEventArgs args)
     {
-        if (WindowsStartup.IsPackaged)
-        {
-            if ((IsStoreInstall ? !_storeUpdateAvailable : _readyUpdate is null) || _updateChecking || _closed || _dataDeleting) return;
-            try
-            {
-                var target = IsStoreInstall ? new Uri("ms-windows-store://downloadsandupdates")
-                    : _readyUpdate!.ReleasePage ?? new Uri("https://github.com/MapleYoil/MapleDay/releases/latest");
-                await Launcher.LaunchUriAsync(target);
-            }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
-            { UpdateStatusText.Text = "업데이트 페이지를 열지 못했어요. 잠시 후 다시 시도해주세요."; }
-            return;
-        }
-        if (_readyUpdate is null || _preparedUpdate is not { } prepared || _updateChecking || _updateInstalling || _closed || _dataDeleting) return;
-        if (_supportSubmitting || _supportReplySending)
-        { UpdateStatusText.Text = "문의·답장 전송이 끝난 뒤 업데이트해주세요."; return; }
-        var launcher = WindowsStartup.FindLauncher(AppContext.BaseDirectory);
-        if (launcher is null) { UpdateStatusText.Text = "배포 폴더의 MapleDay.exe로 실행한 뒤 업데이트해주세요."; return; }
-        _updateInstalling = true;
-        Root.IsHitTestVisible = false;
-        InstallUpdateButton.IsEnabled = CheckUpdateButton.IsEnabled = AutomaticUpdatesToggle.IsEnabled = UpdateNotificationsToggle.IsEnabled = false;
+        if (_closed || _dataDeleting) return;
         try
         {
-            if (_closed || _dataDeleting) return;
-            var status = Path.Combine(prepared.Directory, "status.txt");
-            if (File.Exists(status)) File.Delete(status);
-            var start = new ProcessStartInfo(Path.Combine(prepared.Directory, "worker.exe")) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = prepared.Directory };
-            foreach (var argument in new[] { "--apply-update", prepared.Directory, Environment.ProcessId.ToString() })
-                start.ArgumentList.Add(argument);
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("업데이트를 시작하지 못했어요.");
-            var deadline = DateTime.UtcNow.AddSeconds(15);
-            string? ready = null;
-            while (ready is null && !process.HasExited && DateTime.UtcNow < deadline)
-            {
-                try { if (File.Exists(status)) { var value = await File.ReadAllTextAsync(status); if (value is "ready" or "error") ready = value; } }
-                catch (IOException) { /* Native writer is finishing the flushed status file. */ }
-                if (ready is null) await Task.Delay(50);
-            }
-            if (ready != "ready")
-                throw new InvalidDataException("업데이트 적용을 준비하지 못했어요. 기존 앱은 그대로 유지됩니다.");
-            RefreshUpdateBadge();
-            UpdateStatusText.Text = "변경된 파일을 적용하고 다시 시작합니다…";
-            Root.IsHitTestVisible = false;
-            StopUpdates();
-            StopTelemetry();
-            await StopWebHostAsync();
-            await IncomeReplayPanel.StopAsync();
-            _replyTimer.Stop(); _reminderTimer.Stop();
-            _reminderLifetime.Cancel(); _loadCts?.Cancel();
-            CancelScheduler(); CancelLevels(); _supportLifetime.Cancel();
-            while (_characterActiveLoads > 0 || _schedulerActiveLoads > 0 || _levelActiveLoads > 0 || _profileWrites > 0 || _supportRefreshing || _reminderChecking || _windowsStartupApplying || _telemetryBusy)
-                await Task.Delay(50);
-            ExitApp();
+            var uri = IsStoreInstall ? "ms-windows-store://downloadsandupdates" : GitHubReleasesUrl;
+            if (await Launcher.LaunchUriAsync(new Uri(uri))) return;
+            if (IsStoreInstall && await Launcher.LaunchUriAsync(new Uri("https://apps.microsoft.com/detail/9N133XQDNS1F?hl=ko-KR&gl=KR"))) return;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            UpdateStatusText.Text = error is InvalidDataException ? error.Message : "업데이트를 시작하지 못했어요. 다시 시도해주세요.";
-            _updateInstalling = false;
-            RefreshUpdateBadge();
-            Root.IsHitTestVisible = true;
-            InstallUpdateButton.IsEnabled = CheckUpdateButton.IsEnabled = AutomaticUpdatesToggle.IsEnabled = UpdateNotificationsToggle.IsEnabled = true;
-        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException) { }
+        UpdateStatusText.Text = IsStoreInstall ? "Microsoft Store를 열지 못했어요." : "GitHub 릴리즈를 열지 못했어요.";
     }
 }

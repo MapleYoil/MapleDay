@@ -11,17 +11,25 @@ public sealed class SupportClientTests
     public async Task Announcements_are_requested_for_the_exact_app_version()
     {
         var directory = Path.Combine(Path.GetTempPath(), "MapleDay-Announcement-" + Guid.NewGuid().ToString("N"));
-        HttpRequestMessage? captured = null;
+        var requests = new List<(string Path, string Token)>();
         try
         {
             using var client = new SupportClient(new HttpClient(new DelegateHandler(request =>
             {
-                captured = request;
+                requests.Add((request.RequestUri!.PathAndQuery, request.Headers.Authorization!.Parameter!));
                 return new(HttpStatusCode.OK) { Content = new StringContent("{\"announcements\":[{\"id\":7,\"title\":\"점검\",\"body\":\"안내\",\"created\":1800000000}]}", Encoding.UTF8, "application/json") };
             })) { BaseAddress = new Uri("https://test/") }, directory);
             var result = await client.AnnouncementsAsync(new Version(1, 2, 3, 4), CancellationToken.None);
-            Assert.Equal("/announcements?version=1.2.3.4", captured!.RequestUri!.PathAndQuery);
-            Assert.Matches("^[a-f0-9]{64}$", captured.Headers.Authorization!.Parameter!);
+            _ = await client.AnnouncementsAsync(new Version(1, 2, 3, 4), CancellationToken.None);
+            Assert.All(requests, request =>
+            {
+                Assert.Equal("/announcements?version=1.2.3.4", request.Path);
+                Assert.Matches("^[a-f0-9]{64}$", request.Token);
+            });
+            Assert.Empty((await client.InboxAsync(CancellationToken.None)).Tickets);
+            Assert.Equal(2, requests.Count);
+            Assert.Equal(2, requests.Select(request => request.Token).Distinct().Count());
+            Assert.False(File.Exists(Path.Combine(directory, "support-client.dat")));
             Assert.Equal("점검", Assert.Single(result.Announcements).Title);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
@@ -39,6 +47,7 @@ public sealed class SupportClientTests
         {
             using var client = new SupportClient(new HttpClient { BaseAddress = new Uri($"http://localhost:{port}/") }, directory);
             var received = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+            await new ApiKeyStore(Path.Combine(directory, "support-client.dat")).SaveAsync(new string('a', 64), cancellation.Token);
             var watch = client.WatchAsync(() => received.Writer.TryWrite(true), cancellation.Token);
             var context = await listener.GetContextAsync().WaitAsync(cancellation.Token);
             Assert.Equal("/support/events", context.Request.Url!.AbsolutePath);

@@ -96,12 +96,8 @@ public sealed class SchedulerHistoryLoader(NexonApiClient api, SchedulerHistoryS
         return new(current, snapshots.Values.OrderBy(snapshot => snapshot.Date).ToArray(), today, failed, storageFailed != 0)
             { FallbackDate = fallbackDate, PartialFallback = partialFallback };
 
-        SchedulerSnapshot WithCompletionEvidence(SchedulerSnapshot snapshot) => snapshot with
-        {
-            ExtremeMonsterParkCompleted = SchedulerReminders.ExtremeMonsterParkComplete(snapshot.State)
-                || snapshots.TryGetValue(snapshot.Date, out var previous)
-                    && (previous.ExtremeMonsterParkCompleted || SchedulerReminders.ExtremeMonsterParkComplete(previous.State))
-        };
+        SchedulerSnapshot WithCompletionEvidence(SchedulerSnapshot snapshot) =>
+            snapshot.WithCompletionEvidence(snapshots.GetValueOrDefault(snapshot.Date));
 
         async Task Save(SchedulerSnapshot snapshot)
         {

@@ -106,32 +106,34 @@ public sealed class SupportClient : IDisposable
 
     public SupportClient(HttpClient? http = null, string? storageDirectory = null)
     {
-        _http = http ?? new() { BaseAddress = new Uri("https://server.morialuluka.com/api/mapleday/"), Timeout = TimeSpan.FromSeconds(30) };
+        _http = http ?? new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri("https://server.morialuluka.com/api/mapleday/"), Timeout = TimeSpan.FromSeconds(30) };
         var directory = storageDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapleDay");
         _identity = new(Path.Combine(directory, "support-client.dat"));
         _draft = new(Path.Combine(directory, "support-draft.dat"));
     }
 
-    private async Task InitializeAsync(CancellationToken token)
+    private async Task<bool> InitializeAsync(CancellationToken token, bool create = true)
     {
         await _initialization.WaitAsync(token);
         try
         {
-            if (_token is not null) return;
+            if (_token is not null) return true;
             var stored = await _identity.LoadAsync();
             if (stored is null)
             {
-                stored = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+                if (!create) return false;
+                stored = NewToken();
                 await _identity.SaveAsync(stored, token);
             }
             _token = stored;
+            return true;
         }
         finally { _initialization.Release(); }
     }
 
     public async Task<SupportInbox> InboxAsync(CancellationToken token)
     {
-        await InitializeAsync(token);
+        if (!await InitializeAsync(token, create: false)) return new([]);
         using var request = Request(HttpMethod.Get, "support/inbox");
         using var response = await _http.SendAsync(request, token);
         await EnsureSuccessAsync(response, token);
@@ -140,8 +142,8 @@ public sealed class SupportClient : IDisposable
 
     public async Task<AnnouncementInbox> AnnouncementsAsync(Version version, CancellationToken token)
     {
-        await InitializeAsync(token);
-        using var request = Request(HttpMethod.Get, "announcements?version=" + Uri.EscapeDataString(version.ToString(4)));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "announcements?version=" + Uri.EscapeDataString(version.ToString(4)));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", NewToken());
         using var response = await _http.SendAsync(request, token);
         await EnsureSuccessAsync(response, token);
         return await response.Content.ReadFromJsonAsync<AnnouncementInbox>(JsonOptions, token) ?? new([]);
@@ -181,22 +183,22 @@ public sealed class SupportClient : IDisposable
         await EnsureSuccessAsync(response, token);
     }
 
-    public async Task WatchAsync(Action changed, CancellationToken token)
-        => await WatchAsync("support/events", changed, token);
+    public Task WatchAsync(Action changed, CancellationToken token)
+        => WatchAsync("support/events", changed, token, support: true);
 
-    public async Task WatchAnnouncementsAsync(Action changed, CancellationToken token)
-        => await WatchAsync("announcements/events", changed, token);
+    public Task WatchAnnouncementsAsync(Action changed, CancellationToken token)
+        => WatchAsync("announcements/events", changed, token, support: false);
 
-    private async Task WatchAsync(string path, Action changed, CancellationToken token)
+    private async Task WatchAsync(string path, Action changed, CancellationToken token, bool support)
     {
         var retry = 1;
         while (!token.IsCancellationRequested)
         {
             try
             {
-                await InitializeAsync(token);
+                if (support && !await InitializeAsync(token, create: false)) return;
                 using var socket = new ClientWebSocket();
-                socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
+                socket.Options.SetRequestHeader("Authorization", "Bearer " + (support ? _token : NewToken()));
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
                 socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(15);
                 var uri = new UriBuilder(new Uri(_http.BaseAddress!, path)) { Scheme = _http.BaseAddress!.Scheme == "https" ? "wss" : "ws" };
@@ -219,6 +221,8 @@ public sealed class SupportClient : IDisposable
             retry = Math.Min(30, retry * 2);
         }
     }
+
+    private static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
     private HttpRequestMessage Request(HttpMethod method, string path)
     {

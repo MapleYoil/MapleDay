@@ -72,7 +72,12 @@ public sealed partial class MainWindow
         WeeklyBossReminderHours.Value = _settings.WeeklyBossReminder.HoursBefore;
         _reminderSettingsReady = true;
         RefreshReminderList(); UpdateReminderSchedule();
-        _reminderTimer.Tick += async (_, _) => { UpdateReminderSchedule(); await CheckRemindersAsync(); };
+        _reminderTimer.Tick += async (_, _) =>
+        {
+            RefreshReminderList(expiredOnly: true);
+            UpdateReminderSchedule();
+            await CheckRemindersAsync();
+        };
         Closed += (_, _) => { _reminderTimer.Stop(); _reminderLifetime.Cancel(); };
     }
 
@@ -148,7 +153,7 @@ public sealed partial class MainWindow
         }
         StartupRemindersToggle.IsEnabled = _settings.RemindersEnabled;
         SundayNotificationsToggle.IsEnabled = _settings.RemindersEnabled;
-        UpdateNotificationsToggle.IsEnabled = _settings.RemindersEnabled && !_updateInstalling;
+        UpdateNotificationsToggle.IsEnabled = _settings.RemindersEnabled;
         UpdateSundayReminderSchedule();
         var reminderStatus = !_settings.RemindersEnabled ? "전체 알림이 꺼져 있어요."
             : "앱 실행 중 또는 트레이에 있을 때 동작합니다. 퀘스트·보스는 등록한 캐릭터의 미완료 항목만 알리고, 썬데이는 아래 설정을 따릅니다. 업데이트 알림은 설정의 앱 업데이트에서 관리합니다.";
@@ -285,9 +290,14 @@ public sealed partial class MainWindow
         finally { _reminderChecking = false; }
     }
 
-    private void RefreshReminderList()
+    private void RefreshReminderList(bool expiredOnly = false)
     {
-        if (AppWindow.IsVisible && _currentPage == "notifications" && !_notificationSettingsOpen && !_closed && !_dataDeleting && _settings.MarkRemindersRead())
+        if (_closed || _dataDeleting) return;
+        var changed = _settings.MarkExpiredBossRemindersRead(DateTimeOffset.UtcNow);
+        if (expiredOnly && !changed) return;
+        if (!expiredOnly && AppWindow.IsVisible && _currentPage == "notifications" && !_notificationSettingsOpen)
+            changed |= _settings.MarkRemindersRead();
+        if (changed)
         {
             try { _settings.Save(); }
             catch (Exception error) when (IsStorageError(error)) { ShowReminderMessage("읽음 상태를 저장하지 못했어요.", InfoBarSeverity.Warning); }

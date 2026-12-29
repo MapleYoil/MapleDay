@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)][string]$SourcePri,
     [Parameter(Mandatory = $true)][string]$OutputPri,
     [Parameter(Mandatory = $true)][string]$SdkBin,
-    [Parameter(Mandatory = $true)][string]$IndexName
+    [Parameter(Mandatory = $true)][string]$IndexName,
+    [Parameter(Mandatory = $true)][string[]]$AssetPaths
 )
 $ErrorActionPreference = 'Stop'
 $makePri = Join-Path $SdkBin 'makepri.exe'
@@ -10,7 +11,7 @@ $scratch = Split-Path -Parent $OutputPri
 $listPath = Join-Path $scratch 'package-input.resfiles'
 $configPath = Join-Path $scratch 'package-priconfig.xml'
 $logPath = Join-Path $scratch 'makepri.log'
-[IO.File]::WriteAllText($listPath, [IO.Path]::GetFullPath($SourcePri))
+[IO.File]::WriteAllLines($listPath, @([IO.Path]::GetFullPath($SourcePri)) + $AssetPaths)
 $config = '<resources targetOsVersion="10.0.0" majorVersion="1"><index root="\" startIndexAt="package-input.resfiles"><default><qualifier name="Language" value="en-US"/><qualifier name="Scale" value="200"/></default><indexer-config type="PRI"/><indexer-config type="RESFILES" qualifierDelimiter="."/></index></resources>'
 [IO.File]::WriteAllText($configPath, $config)
 & $makePri new /pr $scratch /cf $configPath /in $IndexName /of $OutputPri /o *> $logPath
@@ -27,7 +28,13 @@ foreach ($item in @(@($SourcePri, 'portable-resources.xml'), @($OutputPri, 'stor
 if ($dumps[1].PriInfo.ResourceMap.name -cne $IndexName) { throw 'Package resource map does not match the Store identity.' }
 $original = $dumps[0].SelectNodes('//NamedResource')
 $merged = $dumps[1].SelectNodes('//NamedResource')
-if ($original.Count -ne $merged.Count) { throw 'Package resources were lost during merging.' }
+$assetNodes = @($merged | Where-Object { ([uri]$_.uri).AbsolutePath -like '/Files/PackageAssets/*' })
+$indexedAssets = @($assetNodes | ForEach-Object { $_.SelectNodes('Candidate/Value') } | ForEach-Object { $_.InnerText })
+if ($assetNodes.Count -ne 3 -or $indexedAssets.Count -ne $AssetPaths.Count -or
+    (Compare-Object -ReferenceObject $AssetPaths -DifferenceObject $indexedAssets) -or
+    $merged.Count -ne ($original.Count + $assetNodes.Count)) {
+    throw 'Store icon resources were not indexed as expected.'
+}
 $byPath = @{}
 foreach ($node in $merged) {
     $path = ([uri]$node.uri).AbsolutePath

@@ -91,8 +91,6 @@ try {
     $env:PATH = $previousPath
 }
 
-python (Join-Path $PSScriptRoot 'Build-Update.py') $releaseDirectory (Join-Path $projectDirectory 'artifacts\Updates') $PackageVersion
-if ($LASTEXITCODE -ne 0) { throw 'Incremental update archive build failed.' }
 & (Join-Path $PSScriptRoot 'Build-MSIX.ps1') -AppDirectory $appDirectory -SdkBin $sdkBin `
     -PackageVersion $PackageVersion -CertificateThumbprint $CertificateThumbprint
 & (Join-Path $PSScriptRoot 'Build-Installer.ps1')

@@ -1,11 +1,42 @@
 namespace MapleDay.Core;
 
 public enum BossCycle { Weekly, Monthly, Daily }
+public sealed record ObservedBossClear(string Name, BossCycle Cycle, string Difficulty);
+
 public sealed record SchedulerSnapshot(DateOnly Date, SchedulerState? State, bool Final, DateTimeOffset FetchedAt)
 {
     // Retain observed completion when the repeatable quest state later returns
     // to zero. Its snapshot date scopes the evidence to one Thursday-reset week.
     public bool ExtremeMonsterParkCompleted { get; init; }
+    public IReadOnlyList<ObservedBossClear>? RetainedBossClears { get; init; }
+
+    public IEnumerable<ObservedBossClear> ObservedBossClears() => CurrentBossClears().Concat(RetainedBossClears ?? []);
+
+    public SchedulerSnapshot WithCompletionEvidence(SchedulerSnapshot? previous)
+    {
+        if (previous?.Date != Date) previous = null;
+        var snapshot = this with { State = State ?? previous?.State };
+        var currentKeys = snapshot.CurrentBossClears().Select(ClearKey).ToHashSet();
+        var retained = (RetainedBossClears ?? []).Concat(previous?.ObservedBossClears() ?? [])
+            .Where(clear => !currentKeys.Contains(ClearKey(clear))).DistinctBy(ClearKey).ToArray();
+        return snapshot with
+        {
+            RetainedBossClears = retained.Length == 0 ? null : retained,
+            ExtremeMonsterParkCompleted = ExtremeMonsterParkCompleted || SchedulerReminders.ExtremeMonsterParkComplete(snapshot.State)
+                || previous is not null && (previous.ExtremeMonsterParkCompleted || SchedulerReminders.ExtremeMonsterParkComplete(previous.State))
+        };
+    }
+
+    private IEnumerable<ObservedBossClear> CurrentBossClears()
+    {
+        foreach (var boss in State?.Bosses ?? [])
+            if (SchedulerEntries.Flag(boss.Complete) && !string.IsNullOrWhiteSpace(boss.Name)
+                && SchedulerBossHistory.Cycle(boss.Cycle) is { } cycle && cycle is BossCycle.Weekly or BossCycle.Monthly)
+                yield return new(boss.Name, cycle, CrystalPrices.DifficultyKey(boss.Difficulty));
+    }
+
+    private static (string Boss, BossCycle Cycle, string Difficulty) ClearKey(ObservedBossClear clear) =>
+        (SchedulerBossHistory.BossKey(clear.Name), clear.Cycle, clear.Difficulty);
 }
 public sealed record BossPeriodCount(BossCycle Cycle, DateOnly Start, DateOnly End, int Cleared, int Maximum, bool CompleteRange)
 {

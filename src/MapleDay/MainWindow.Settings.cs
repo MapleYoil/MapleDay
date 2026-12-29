@@ -85,7 +85,13 @@ public sealed partial class MainWindow
         if (source is not null) source.IsEnabled = false;
         try
         {
-            var policy = await _githubDocuments.PrivacyPolicyAsync(allowCachedFallback: true, _supportLifetime.Token);
+            var token = _supportLifetime.Token;
+            string? policy = null;
+            try { policy = await _githubDocuments.PrivacyPolicyAsync(allowCachedFallback: true, token); }
+            catch (Exception error) when (!token.IsCancellationRequested && (error is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)) { }
+            if (policy?.Contains("## 현재 스토어판", StringComparison.Ordinal) != true)
+                policy = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "privacy-policy.txt"), token);
+            if (_closed || _dataDeleting) return;
             await new ContentDialog
             {
                 XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "개인정보처리방침", CloseButtonText = "닫기",
@@ -290,7 +296,6 @@ public sealed partial class MainWindow
         _dataDeleting = true;
         CharacterInfoPage.Stop();
         await RecordSyncPanel.StopAsync();
-        await _partyShares.StopAsync();
         await StopWebHostAsync();
         await IncomeReplayPanel.StopAsync();
         StopUpdates();
